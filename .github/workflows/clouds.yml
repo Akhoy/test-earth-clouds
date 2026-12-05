@@ -48,11 +48,26 @@ jobs:
             --skip-if-current "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/root.json" \
             ${{ github.event.inputs.slot && format('--slot {0}', github.event.inputs.slot) || '' }}
 
+      # (2026-12-05) Keep only the newest 10 versions: the site had reached 1.19 GB (91 versions x ~16 MB) and
+      # GitHub Pages sites are limited to 1 GB.  The new build + the 9 newest published versions + the storm files
+      # are published as one orphan commit, so old versions also leave the gh-pages history.
+      - name: Carry over the newest published versions and the storm files
+        if: hashFiles('site/root.json') != ''
+        run: |
+          git clone -q --depth 1 --branch gh-pages "https://github.com/${{ github.repository }}.git" old
+          for f in storm_locations storm_locations.compressed storms.json storms_preview.png; do
+            [ -f "old/$f" ] && cp "old/$f" site/
+          done
+          ls old/versions | sort | tail -n 9 | while read v; do
+            [ -e "site/versions/$v" ] || cp -r "old/versions/$v" site/versions/
+          done
+          ls site/versions
+
       - name: Publish to GitHub Pages
         if: hashFiles('site/root.json') != ''
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: site
-          keep_files: true      # (2026-11-20, testing) keep earlier versions; only root.json moves
-          force_orphan: false
+          keep_files: false
+          force_orphan: true
