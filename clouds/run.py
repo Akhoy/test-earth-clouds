@@ -4,7 +4,8 @@
      if EUMETSAT does not have it yet, the slot before.
   2. the 5 satellite cloud masks for that slot (sat_masks.py) and EUMETSAT's IR mosaic, natural-colour visible and
      dust for the SAME slot (visir.py); x1.py builds the grey mask (v5 by day, matteason IR + dust elsewhere).
-  3. 96 DDS tiles (6 cube faces x 4x4) + root.json, in the app's cloudMap format, into OUT/.
+  3. 96 DDS tiles (6 cube faces x 4x4) + root.json, in the app's cloudMap format, into OUT/
+     (+ the 6 faces as px..nz.jpg for ikirby's release 3).
 
 Usage: python clouds/run.py --out site --base-url https://<owner>.github.io/<repo>"""
 from __future__ import annotations
@@ -73,11 +74,14 @@ def shade_of(gray: np.ndarray) -> np.ndarray:
 
 
 def write_tiles(gray: np.ndarray, dest: Path) -> int:
-    """R = B = cloud mask (alpha), G = shade_of(mask) (colour)."""
+    """R = B = cloud mask (alpha), G = shade_of(mask) (colour).
+    (2026-12-05) Also px/nx/py/ny/pz/nz.jpg, the 6 whole faces ikirby's release 3 downloads (it reads only .r):
+    the plain mask in all 3 channels, 4:4:4 so JPEG chroma subsampling can't blur it."""
     dest.mkdir(parents=True, exist_ok=True)
     faces = equirect_to_cubemap(np.stack([gray, shade_of(gray), gray], -1), FACE_SIZE)
     n = 0
     for name, face in faces.items():
+        Image.fromarray(np.repeat(face[..., :1], 3, -1)).save(dest / f"{name}.jpg", quality=92, subsampling=0)
         idx = FACE_ORDER.index(name)
         for row in range(FACE_SIZE // TILE_SIZE):
             for col in range(FACE_SIZE // TILE_SIZE):
