@@ -48,20 +48,17 @@ jobs:
             --skip-if-current "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/root.json" \
             ${{ github.event.inputs.slot && format('--slot {0}', github.event.inputs.slot) || '' }}
 
-      # (2026-12-05) Keep only the newest 10 versions: the site had reached 1.19 GB (91 versions x ~16 MB) and
-      # GitHub Pages sites are limited to 1 GB.  The new build + the 9 newest published versions + the storm files
-      # are published as one orphan commit, so old versions also leave the gh-pages history.
-      - name: Carry over the newest published versions and the storm files
+      # (2026-12-05) Like the main repo: publish only the latest version (+ root.json) and delete the earlier ones.
+      # The site had reached 1.19 GB (91 versions x ~16 MB; GitHub Pages limit 1 GB).  The storm files (storms.yml)
+      # are carried over; the whole site goes out as one orphan commit, so old versions also leave gh-pages history.
+      - name: Carry over the storm files
         if: hashFiles('site/root.json') != ''
         run: |
           git clone -q --depth 1 --branch gh-pages "https://github.com/${{ github.repository }}.git" old
           for f in storm_locations storm_locations.compressed storms.json storms_preview.png; do
-            [ -f "old/$f" ] && cp "old/$f" site/
+            if [ -f "old/$f" ]; then cp "old/$f" site/; fi
           done
-          ls old/versions | sort | tail -n 9 | while read v; do
-            [ -e "site/versions/$v" ] || cp -r "old/versions/$v" site/versions/
-          done
-          ls site/versions
+          ls site site/versions
 
       - name: Publish to GitHub Pages
         if: hashFiles('site/root.json') != ''
