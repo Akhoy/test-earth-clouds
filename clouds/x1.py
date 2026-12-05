@@ -40,7 +40,7 @@ GATE_LO, GATE_HI = 0.05, 0.30     # (X19) classifier gate ramp (X1: 0.10 .. 0.45
 COLD_LO, COLD_HI = 95.0, 115.0    # (X25) clear-ground IR level ramp that marks a cold region
 BOLD_GAMMA, MASK_BASE = 0.65, 0.55  # (X25) cold-region boost: gamma on the X19 cloud; mask-cloud floor
 HGT_LO, HGT_HI = 500.0, 4000.0    # (X25) cloud-top height ramp (m) that confirms cloud for the boost
-CLOUD_SCALE = 0.85    # (2026-11-20) user: clouds too bright on the phone; thickest cloud now ~76% white, not 90%
+CLOUD_SCALE = 0.98    # (2026-12-05) user: raise to 98% (thickest cloud ~88% white on the phone); was 0.85 since 2026-11-20
 SUN_REF, SUN_GAIN_MAX = 0.40, 2.5          # (2026-11-28) low-sun correction of the daytime photo
 SEA_MASK = Path(__file__).parent.parent / "assets" / "sea_mask_4096x2048.npz"   # Americas-first, 1 = sea
 
