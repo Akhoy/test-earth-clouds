@@ -73,15 +73,18 @@ def shade_of(gray: np.ndarray) -> np.ndarray:
     return ((0.5 + 0.5 * g) * 255).round().astype(np.uint8)
 
 
-def write_tiles(gray: np.ndarray, dest: Path) -> int:
+def write_tiles(gray: np.ndarray, dest: Path, jpg_only: bool = False) -> int:
     """R = B = cloud mask (alpha), G = shade_of(mask) (colour).
     (2026-12-05) Also px/nx/py/ny/pz/nz.jpg, the 6 whole faces ikirby's release 3 downloads (it reads only .r):
-    the plain mask in all 3 channels, 4:4:4 so JPEG chroma subsampling can't blur it."""
+    the plain mask in all 3 channels, 4:4:4 so JPEG chroma subsampling can't blur it.
+    jpg_only: skip the 96 DDS tiles (only the old app reads those).  Returns the number of files written."""
     dest.mkdir(parents=True, exist_ok=True)
     faces = equirect_to_cubemap(np.stack([gray, shade_of(gray), gray], -1), FACE_SIZE)
     n = 0
     for name, face in faces.items():
         Image.fromarray(np.repeat(face[..., :1], 3, -1)).save(dest / f"{name}.jpg", quality=92, subsampling=0)
+        if jpg_only:
+            n += 1; continue
         idx = FACE_ORDER.index(name)
         for row in range(FACE_SIZE // TILE_SIZE):
             for col in range(FACE_SIZE // TILE_SIZE):
@@ -93,7 +96,10 @@ def write_tiles(gray: np.ndarray, dest: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="site")
-    ap.add_argument("--base-url", required=True)
+    ap.add_argument("--base-url", required=True, help="site URL the --out folder is served from")
+    ap.add_argument("--folder", default="", help="subfolder for versions/ (e.g. eu)")
+    ap.add_argument("--root-name", default="root.json", help="name of the pointer file, e.g. root_eu.json")
+    ap.add_argument("--jpg-only", action="store_true", help="write only the 6 JPG faces, no DDS tiles")
     ap.add_argument("--slot", help="YYYYmmddTHH (default: latest complete)")
     ap.add_argument("--skip-if-current", metavar="ROOT_JSON_URL",
                     help="exit without building when this published root.json already points at the latest slot")
@@ -114,12 +120,13 @@ def main() -> int:
     if a.skip_if_current and not a.slot:
         import requests
         try:
-            cur = requests.get(a.skip_if_current, timeout=30).json()["baseUrl"].rstrip("/").split("/")[-1]
+            base = requests.get(a.skip_if_current, timeout=30).json()["baseUrl"]
+            cur = requests.get(base.rstrip("/") + "/_info.json", timeout=30).json()["slot"]   # slot of the live version
         except Exception:
             cur = None
-        want = f"{latest_slot(datetime.now(timezone.utc)):%Y%m%dT%H}Z"
-        if cur and cur.split("_")[0] == want:                  # version = <slot>_<build time>
-            log.info("published root.json already at %s: nothing to do", want); return 0
+        want = latest_slot(datetime.now(timezone.utc))
+        if cur and datetime.fromisoformat(cur) == want:
+            log.info("published version already has slot %s: nothing to do", f"{want:%Y-%m-%d %HZ}"); return 0
     first = datetime.strptime(a.slot, "%Y%m%dT%H").replace(tzinfo=timezone.utc) if a.slot else latest_slot(datetime.now(timezone.utc))
     for t in (first, first - timedelta(hours=3)):
         try:
@@ -149,11 +156,12 @@ def finish(a, t, L, flags, used, per, clear=None, cloud=None) -> int:
     sources = {}
     mask = X1.compute_mask(t, L, per, clear, cloud, sources)     # Americas-first, as the tiles expect
 
-    # (2026-11-20) slot + build time to the second, so every build (incl. a rebuild of the same slot) gets a new
-    # baseUrl in root.json and the phone downloads it
-    out = Path(a.out); vid = f"{t:%Y%m%dT%H}Z_{datetime.now(timezone.utc):%Y%m%dT%H%M%S}Z"
-    vdir = out / "versions" / vid
-    n = write_tiles(mask, vdir)
+    # Build time to the second, like the NASA feed (versions/20261205T131245Z/): every build (incl. a rebuild of the
+    # same slot) gets a new baseUrl and the phone downloads it.  The slot is in _info.json.
+    out = Path(a.out); vid = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%S}Z"
+    sub = f"{a.folder}/versions" if a.folder else "versions"
+    vdir = out / sub / vid
+    n = write_tiles(mask, vdir, jpg_only=a.jpg_only)
     nodata = X1.nasa_nodata(t)                                   # debug images on NASA's grid and coverage
     Image.fromarray(np.where(nodata, 0, mask).astype(np.uint8)).save(vdir / "_debug_cloud_mask.png")
     debug.land_debug(mask).save(vdir / "_debug_cloud_mask_land.png")
@@ -165,8 +173,8 @@ def finish(a, t, L, flags, used, per, clear=None, cloud=None) -> int:
     debug.write_urls(vdir / "_sources.txt")
     (vdir / "_info.json").write_text(json.dumps({"slot": t.isoformat(), "built": datetime.now(timezone.utc).isoformat(),
                                                  "masks": used, "mean": round(float(mask.mean()) / 255, 4)}, indent=1))
-    (out / "root.json").write_text(json.dumps({"baseUrl": f"{a.base_url.rstrip('/')}/versions/{vid}/"}))
-    log.info("wrote %d tiles -> %s; root.json -> %s", n, vdir, vid)
+    (out / a.root_name).write_text(json.dumps({"baseUrl": f"{a.base_url.rstrip('/')}/{sub}/{vid}/"}))
+    log.info("wrote %d tile files -> %s; %s -> %s", n, vdir, a.root_name, vid)
     return 0
 
 
